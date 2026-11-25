@@ -10,6 +10,7 @@ import {
   PeriodType,
   Investment,
   InvestmentPortfolioSummary,
+  Cycle,
 } from './types';
 import { APP_COLOR_PALETTE } from './constants';
 
@@ -64,6 +65,71 @@ export function formatTransactionDescription(desc?: string | null): string {
     .replace(/\s*\[PIUTANG_LUNAS:[^\]]+\]/gi, '')
     .trim();
   return cleaned || '-';
+}
+
+/**
+ * Normalize legacy cycle names to clean English (e.g. "Siklus 25 Okt 2026" -> "Cycle 25 Oct 2026")
+ */
+export function formatCycleName(name?: string | null, startDate?: string): string {
+  if (!name || !name.trim()) {
+    return startDate ? `Cycle ${startDate}` : 'Cycle';
+  }
+  const monthMap: Record<string, string> = {
+    januari: 'January',
+    februari: 'February',
+    maret: 'March',
+    mei: 'May',
+    juni: 'June',
+    juli: 'July',
+    agustus: 'August',
+    agu: 'Aug',
+    oktober: 'October',
+    okt: 'Oct',
+    nopember: 'November',
+    nop: 'Nov',
+    desember: 'December',
+    des: 'Dec',
+  };
+  return name
+    .replace(/\bsiklus\b/gi, 'Cycle')
+    .replace(/\b(januari|februari|maret|mei|juni|juli|agustus|agu|oktober|okt|nopember|nop|desember|des)\b/gi, (m) => monthMap[m.toLowerCase()] || m)
+    .trim();
+}
+
+export function buildCycleOptions(cycles: Cycle[], cycleStartDate: string): { value: string; label: string }[] {
+  const opts = [
+    { value: 'current', label: `Active Cycle (From ${cycleStartDate})` },
+  ];
+  const pastCycles = cycles.filter((c) => !c.is_active);
+  for (const c of pastCycles) {
+    const rangeText = c.end_date ? `${c.start_date} – ${c.end_date}` : `From ${c.start_date}`;
+    opts.push({
+      value: c.id,
+      label: `${formatCycleName(c.name, c.start_date)} (${rangeText})`,
+    });
+  }
+  opts.push({ value: 'all', label: 'All History (All Cycles)' });
+  return opts;
+}
+
+export function getCycleDateBounds(
+  cycleFilter: string,
+  cycleStartDate: string,
+  cycles: Cycle[]
+): { startDate: string; endDate: string } {
+  if (cycleFilter === 'current') {
+    return { startDate: cycleStartDate ? cycleStartDate.slice(0, 10) : '', endDate: '' };
+  }
+  if (cycleFilter !== 'all') {
+    const found = cycles.find((c) => c.id === cycleFilter);
+    if (found) {
+      return {
+        startDate: found.start_date ? found.start_date.slice(0, 10) : '',
+        endDate: found.end_date ? found.end_date.slice(0, 10) : '',
+      };
+    }
+  }
+  return { startDate: '', endDate: '' };
 }
 
 /**

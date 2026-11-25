@@ -17,6 +17,7 @@ import {
   computeDebtDetails,
   formatTransactionDescription,
   isDebtSettlementTransaction,
+  formatCycleName,
 } from '../calculations';
 
 export interface ExportOwnerInfo {
@@ -437,7 +438,7 @@ export function buildFinancialWorkbook({
     safeCycles.forEach((cyc, idx) => {
       const row = wsCycles.addRow({
         no: idx + 1,
-        name: cyc.name || '-',
+        name: cyc.name ? formatCycleName(cyc.name, cyc.start_date) : '-',
         start_date: cyc.start_date,
         end_date: cyc.end_date || '-',
         status: cyc.is_active ? 'ACTIVE' : 'INACTIVE',

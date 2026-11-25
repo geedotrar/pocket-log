@@ -106,14 +106,16 @@ export default function AccountsPage() {
 
   const txCountMap = useMemo(() => {
     const map = new Map<string, number>();
+    const normalizedCycleStart = cycleStartDate ? cycleStartDate.slice(0, 10) : '';
     transactions.forEach((tx) => {
+      if (normalizedCycleStart && (tx.date || '').slice(0, 10) < normalizedCycleStart) return;
       map.set(tx.account_id, (map.get(tx.account_id) || 0) + 1);
       if (tx.to_account_id && tx.to_account_id !== tx.account_id) {
         map.set(tx.to_account_id, (map.get(tx.to_account_id) || 0) + 1);
       }
     });
     return map;
-  }, [transactions]);
+  }, [transactions, cycleStartDate]);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');

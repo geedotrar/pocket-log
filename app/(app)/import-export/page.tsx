@@ -42,7 +42,7 @@ import {
   ExcelWorkbookPreviewData,
 } from '@/lib/excel/preview';
 import ExcelPreviewModal from '@/components/excel/ExcelPreviewModal';
-import { formatRupiah, isDebtSettlementTransaction } from '@/lib/calculations';
+import { formatRupiah, isDebtSettlementTransaction, formatCycleName } from '@/lib/calculations';
 import { MonthlyArchive, Transaction } from '@/lib/types';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import SearchableSelect from '@/components/ui/SearchableSelect';
@@ -1303,7 +1303,7 @@ export default function ImportExportPage() {
                           .filter((c) => !c.is_active)
                           .map((c) => ({
                             value: c.id,
-                            label: c.name || `Cycle ${c.start_date}`,
+                            label: formatCycleName(c.name, c.start_date),
                             sublabel: `${c.start_date} to ${c.end_date || '...'}`,
                           })),
                       ]}

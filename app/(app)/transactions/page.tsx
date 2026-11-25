@@ -15,19 +15,21 @@ import {
   RotateCcw,
   ArrowUpDown,
   HandCoins,
+  Calendar,
 } from 'lucide-react';
 import { useFinanceData } from '@/lib/data/DataContext';
 import { Transaction, TransactionType } from '@/lib/types';
-import { formatRupiah, formatTransactionDescription, isDebtSettlementTransaction } from '@/lib/calculations';
+import { formatRupiah, formatTransactionDescription, isDebtSettlementTransaction, buildCycleOptions, getCycleDateBounds } from '@/lib/calculations';
 import TransactionModal from '@/components/modals/TransactionModal';
 import SearchableSelect from '@/components/ui/SearchableSelect';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 
 export default function TransactionsPage() {
-  const { transactions, accounts, categories, deleteTransaction } = useFinanceData();
+  const { transactions, accounts, categories, cycles, cycleStartDate, deleteTransaction } = useFinanceData();
   const { t } = useLanguage();
 
   // Filters & Search
+  const [cycleFilter, setCycleFilter] = useState<string>('current');
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType | 'debt_settlement'>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all');
@@ -46,7 +48,7 @@ export default function TransactionsPage() {
   useEffect(() => {
     setCurrentPage(1);
     setMobileVisibleCount(15);
-  }, [searchTerm, typeFilter, accountFilter, categoryFilter, startDate, endDate, sortBy]);
+  }, [cycleFilter, searchTerm, typeFilter, accountFilter, categoryFilter, startDate, endDate, sortBy]);
 
   // Modals
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -56,6 +58,7 @@ export default function TransactionsPage() {
   // Filter Active Check
   const isFilterActive = useMemo(() => {
     return (
+      cycleFilter !== 'current' ||
       searchTerm !== '' ||
       typeFilter !== 'all' ||
       accountFilter !== 'all' ||
@@ -64,9 +67,10 @@ export default function TransactionsPage() {
       endDate !== '' ||
       sortBy !== 'date_desc'
     );
-  }, [searchTerm, typeFilter, accountFilter, categoryFilter, startDate, endDate, sortBy]);
+  }, [cycleFilter, searchTerm, typeFilter, accountFilter, categoryFilter, startDate, endDate, sortBy]);
 
   const handleResetFilters = () => {
+    setCycleFilter('current');
     setSearchTerm('');
     setTypeFilter('all');
     setAccountFilter('all');
@@ -77,6 +81,8 @@ export default function TransactionsPage() {
     setCurrentPage(1);
     setMobileVisibleCount(15);
   };
+
+  const cycleOptions = useMemo(() => buildCycleOptions(cycles, cycleStartDate), [cycles, cycleStartDate]);
 
   // Lookups
   const accountMap = useMemo(() => {
@@ -93,7 +99,20 @@ export default function TransactionsPage() {
 
   // Filtered & Sorted Transactions
   const filteredTransactions = useMemo(() => {
+    const { startDate: activeCycleStart, endDate: activeCycleEnd } = getCycleDateBounds(
+      cycleFilter,
+      cycleStartDate,
+      cycles
+    );
+
     const result = transactions.filter((tItem) => {
+      const txDate = (tItem.date || '').slice(0, 10);
+      // Cycle filter (unless overridden by explicit date range)
+      if (!startDate && !endDate) {
+        if (activeCycleStart && txDate < activeCycleStart) return false;
+        if (activeCycleEnd && txDate > activeCycleEnd) return false;
+      }
+
       // Type
       if (typeFilter !== 'all') {
         const isDebt = isDebtSettlementTransaction(tItem, categories);
@@ -110,8 +129,8 @@ export default function TransactionsPage() {
       // Category
       if (categoryFilter !== 'all' && tItem.category_id !== categoryFilter) return false;
       // Date range
-      if (startDate && tItem.date < startDate) return false;
-      if (endDate && tItem.date > endDate) return false;
+      if (startDate && txDate < startDate) return false;
+      if (endDate && txDate > endDate) return false;
       // Search
       if (searchTerm) {
         const query = searchTerm.toLowerCase();
@@ -148,7 +167,7 @@ export default function TransactionsPage() {
       const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
       return timeB - timeA;
     });
-  }, [transactions, typeFilter, accountFilter, categoryFilter, startDate, endDate, searchTerm, sortBy, categoryMap, accountMap]);
+  }, [transactions, cycles, cycleStartDate, cycleFilter, typeFilter, accountFilter, categoryFilter, startDate, endDate, searchTerm, sortBy, categoryMap, accountMap, categories]);
 
   // Pagination calculations
   const totalPages = Math.ceil(filteredTransactions.length / pageSize) || 1;
@@ -374,6 +393,28 @@ export default function TransactionsPage() {
         {/* Date Filter, Sorting, & Quick Reset Bar */}
         <div className="mt-3.5 pt-3.5 border-t border-slate-100 dark:border-white/8 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-3">
+            {/* Cycle / History Selector */}
+            <div className="flex items-center space-x-1.5">
+              <Calendar className="h-3.5 w-3.5 text-slate-400 dark:text-[#8F9992] shrink-0" />
+              <span className="text-[11px] font-medium text-slate-500 dark:text-[#8F9992] shrink-0">
+                Cycle:
+              </span>
+              <SearchableSelect
+                options={cycleOptions}
+                value={cycleFilter}
+                onChange={(val) => {
+                  setCycleFilter(val);
+                  setStartDate('');
+                  setEndDate('');
+                  setCurrentPage(1);
+                }}
+                placeholder="Active Cycle"
+                searchPlaceholder={t('common.search') || 'Search...'}
+                size="sm"
+                className="w-52 sm:w-64"
+              />
+            </div>
+
             {/* Date Range */}
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-medium text-slate-500 dark:text-[#8F9992] shrink-0">
@@ -384,6 +425,7 @@ export default function TransactionsPage() {
                 value={startDate}
                 onChange={(e) => {
                   setStartDate(e.target.value);
+                  if (e.target.value) setCycleFilter('all');
                   setCurrentPage(1);
                 }}
                 className="rounded-xl border border-slate-200 bg-white py-1.5 px-2.5 text-base sm:text-xs text-slate-900 focus:border-[#A7D7B5] focus:outline-none dark:border-white/10 dark:bg-[#1A211D] dark:text-[#F2F5F3]"
@@ -394,6 +436,7 @@ export default function TransactionsPage() {
                 value={endDate}
                 onChange={(e) => {
                   setEndDate(e.target.value);
+                  if (e.target.value) setCycleFilter('all');
                   setCurrentPage(1);
                 }}
                 className="rounded-xl border border-slate-200 bg-white py-1.5 px-2.5 text-base sm:text-xs text-slate-900 focus:border-[#A7D7B5] focus:outline-none dark:border-white/10 dark:bg-[#1A211D] dark:text-[#F2F5F3]"

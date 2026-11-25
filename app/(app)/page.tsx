@@ -164,12 +164,12 @@ export default function DashboardPage() {
       .slice(0, 4);
   }, [accountsWithBalance]);
 
-  // Recent 4 transfers / transactions
+  // Recent 4 transfers / transactions in active period
   const recentTransfers = useMemo(() => {
-    return [...transactions]
+    return [...periodTransactions]
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, 4);
-  }, [transactions]);
+  }, [periodTransactions]);
 
   // Category breakdown
   const categorySpending = useMemo(() => {
@@ -207,6 +207,26 @@ export default function DashboardPage() {
     });
     return map;
   }, [accountSpending]);
+
+  const { totalCycleAllocation, totalBudgetedAllocation, hasOffBudgetPockets } = useMemo(() => {
+    let total = 0;
+    let budgeted = 0;
+    let hasOffBudget = false;
+    for (const acc of accounts) {
+      const val = parseInputNumber(allocations[acc.id]);
+      total += val;
+      if (cycleInclusions[acc.id] !== false) {
+        budgeted += val;
+      } else {
+        hasOffBudget = true;
+      }
+    }
+    return {
+      totalCycleAllocation: total,
+      totalBudgetedAllocation: budgeted,
+      hasOffBudgetPockets: hasOffBudget,
+    };
+  }, [accounts, allocations, cycleInclusions]);
 
   const openStartCycleModal = () => {
     setNewCycleDate(new Date().toISOString().slice(0, 10));
@@ -715,7 +735,7 @@ export default function DashboardPage() {
                   Start New Budget Cycle
                 </h3>
                 <p className="text-xs text-[#76847A] dark:text-[#8E9E94]">
-                  Set budget allocations for your active pockets
+                  Pre-filled with previous cycle allocations — edit any pocket as needed
                 </p>
               </div>
               <button
@@ -753,6 +773,9 @@ export default function DashboardPage() {
                       </span>
                       <span className="text-[10px] text-[#76847A] dark:text-[#8E9E94] whitespace-nowrap block">
                         Balance: {formatRupiah(accountBalanceMap.get(acc.id) || 0)}
+                        {(acc.monthly_budget ?? acc.initial_balance ?? 0) > 0 && (
+                          <> • Prev: {formatRupiah(acc.monthly_budget ?? acc.initial_balance ?? 0)}</>
+                        )}
                       </span>
                     </div>
 
@@ -761,13 +784,33 @@ export default function DashboardPage() {
                       <input
                         type="text"
                         inputMode="numeric"
-                        value={allocations[acc.id] || '0'}
-                        onChange={(e) => setAllocations({ ...allocations, [acc.id]: e.target.value })}
+                        value={allocations[acc.id] ?? ''}
+                        onChange={(e) =>
+                          setAllocations({ ...allocations, [acc.id]: formatInputNumber(e.target.value) })
+                        }
+                        placeholder="0"
                         className="w-28 rounded-xl bg-white dark:bg-[#161D18] px-2.5 py-2 text-base sm:text-xs text-right font-mono font-semibold text-[#18221B] dark:text-[#F0F4F1] border border-black/[0.06] dark:border-white/[0.08]"
                       />
                     </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Total Allocation Summary */}
+              <div className="flex items-center justify-between rounded-2xl bg-[#E5EFE8]/60 dark:bg-[#1E2B22] px-4 py-3 border border-[#5B7966]/15 dark:border-[#A7D7B5]/15">
+                <div>
+                  <span className="text-xs font-semibold text-[#18221B] dark:text-[#F0F4F1] block">
+                    Total Allocation
+                  </span>
+                  {hasOffBudgetPockets && (
+                    <span className="text-[10px] text-[#76847A] dark:text-[#8E9E94] block">
+                      In-Budget: {formatRupiah(totalBudgetedAllocation)}
+                    </span>
+                  )}
+                </div>
+                <span className="text-sm font-bold font-mono tabular-nums text-[#4D6A58] dark:text-[#A7D7B5]">
+                  {formatRupiah(totalCycleAllocation)}
+                </span>
               </div>
 
               <div className="flex justify-end space-x-3 pt-3 border-t border-black/[0.06] dark:border-white/[0.08]">

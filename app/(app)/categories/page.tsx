@@ -10,17 +10,21 @@ import {
   TrendingUp,
   X,
   Search,
+  Calendar,
 } from 'lucide-react';
 import { useFinanceData } from '@/lib/data/DataContext';
 import { Category } from '@/lib/types';
-import { formatRupiah } from '@/lib/calculations';
+import { formatRupiah, buildCycleOptions, getCycleDateBounds } from '@/lib/calculations';
 
 import { APP_COLOR_PALETTE } from '@/lib/constants';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
+import SearchableSelect from '@/components/ui/SearchableSelect';
 
 export default function CategoriesPage() {
-  const { categories, transactions, addCategory, updateCategory, deleteCategory } = useFinanceData();
+  const { categories, transactions, cycles, cycleStartDate, addCategory, updateCategory, deleteCategory } = useFinanceData();
   const { t, locale } = useLanguage();
+
+  const [cycleFilter, setCycleFilter] = useState<string>('current');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
@@ -39,11 +43,23 @@ export default function CategoriesPage() {
     return categories.filter((c) => c.type === 'expense');
   }, [categories]);
 
-  // Transaction count & spending map per category
+  const cycleOptions = useMemo(() => buildCycleOptions(cycles, cycleStartDate), [cycles, cycleStartDate]);
+
+  // Transaction count & spending map per category (scoped by selected cycle)
   const { txCountMap, totalSpentMap } = useMemo(() => {
+    const { startDate: activeCycleStart, endDate: activeCycleEnd } = getCycleDateBounds(
+      cycleFilter,
+      cycleStartDate,
+      cycles
+    );
+
     const countMap = new Map<string, number>();
     const spentMap = new Map<string, number>();
     for (const t of transactions) {
+      const txDate = (t.date || '').slice(0, 10);
+      if (activeCycleStart && txDate < activeCycleStart) continue;
+      if (activeCycleEnd && txDate > activeCycleEnd) continue;
+
       if (t.category_id) {
         countMap.set(t.category_id, (countMap.get(t.category_id) ?? 0) + 1);
         if (t.type === 'expense') {
@@ -52,7 +68,7 @@ export default function CategoriesPage() {
       }
     }
     return { txCountMap: countMap, totalSpentMap: spentMap };
-  }, [transactions]);
+  }, [transactions, cycles, cycleStartDate, cycleFilter]);
 
   // Filtered categories by search query
   const filteredCategories = useMemo(() => {
@@ -199,7 +215,11 @@ export default function CategoriesPage() {
               {formatRupiah(totalAllSpent)}
             </div>
             <span className="text-[10px] text-[#76847A] dark:text-[#8E9E94]">
-              All-time accumulated spending
+              {cycleFilter === 'current'
+                ? 'Active cycle spending'
+                : cycleFilter === 'all'
+                ? 'All-time accumulated spending'
+                : 'Selected cycle spending'}
             </span>
           </div>
           <div className="flex items-end space-x-1.5 h-10 px-2">
@@ -256,7 +276,19 @@ export default function CategoriesPage() {
           )}
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 text-xs">
+          <div className="flex items-center space-x-1.5">
+            <Calendar className="h-3.5 w-3.5 text-[#76847A] dark:text-[#8E9E94] shrink-0" />
+            <SearchableSelect
+              options={cycleOptions}
+              value={cycleFilter}
+              onChange={setCycleFilter}
+              placeholder="Active Cycle"
+              searchPlaceholder={t('common.search') || 'Search...'}
+              size="sm"
+              className="w-52 sm:w-60"
+            />
+          </div>
           {searchQuery && (
             <button
               type="button"

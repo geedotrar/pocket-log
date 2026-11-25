@@ -31,8 +31,11 @@ import {
   formatRupiah,
   formatTransactionDescription,
   isDebtSettlementTransaction,
+  buildCycleOptions,
+  getCycleDateBounds,
 } from '@/lib/calculations';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
+import SearchableSelect from '@/components/ui/SearchableSelect';
 
 interface AccountHistoryModalProps {
   isOpen: boolean;
@@ -51,9 +54,10 @@ export default function AccountHistoryModal({
   onAddTransaction,
   onEditTransaction,
 }: AccountHistoryModalProps) {
-  const { transactions, accounts, categories, deleteTransaction } = useFinanceData();
+  const { transactions, accounts, categories, cycles, cycleStartDate, deleteTransaction } = useFinanceData();
   const { t } = useLanguage();
 
+  const [cycleFilter, setCycleFilter] = useState<string>('current');
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income' | 'transfer'>('all');
   const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null);
@@ -76,11 +80,14 @@ export default function AccountHistoryModal({
   // Reset filters when opening a new account
   useEffect(() => {
     if (isOpen) {
+      setCycleFilter('current');
       setSearchQuery('');
       setTypeFilter('all');
       setDeleteTarget(null);
     }
   }, [isOpen, account?.id]);
+
+  const cycleOptions = useMemo(() => buildCycleOptions(cycles, cycleStartDate), [cycles, cycleStartDate]);
 
   // Account helper maps
   const accountMap = useMemo(() => {
@@ -95,13 +102,22 @@ export default function AccountHistoryModal({
     return map;
   }, [categories]);
 
-  // Filter all transactions linked to this account (as source or destination)
+  // Filter transactions linked to this account within selected cycle
   const allAccountTransactions = useMemo(() => {
     if (!account) return [];
-    return transactions.filter(
-      (tItem) => tItem.account_id === account.id || tItem.to_account_id === account.id
+    const { startDate: activeCycleStart, endDate: activeCycleEnd } = getCycleDateBounds(
+      cycleFilter,
+      cycleStartDate,
+      cycles
     );
-  }, [transactions, account]);
+    return transactions.filter((tItem) => {
+      if (tItem.account_id !== account.id && tItem.to_account_id !== account.id) return false;
+      const txDate = (tItem.date || '').slice(0, 10);
+      if (activeCycleStart && txDate < activeCycleStart) return false;
+      if (activeCycleEnd && txDate > activeCycleEnd) return false;
+      return true;
+    });
+  }, [transactions, account, cycleFilter, cycleStartDate, cycles]);
 
   // Counts by type
   const counts = useMemo(() => {
@@ -403,8 +419,9 @@ export default function AccountHistoryModal({
             </div>
           </div>
 
-          {/* Filter Pills */}
-          <div className="mt-3 flex items-center space-x-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
+          {/* Cycle Selector & Filter Pills */}
+          <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
             <button
               type="button"
               onClick={() => setTypeFilter('all')}
@@ -449,6 +466,19 @@ export default function AccountHistoryModal({
             >
               Transfers ({counts.transfer})
             </button>
+            </div>
+            <div className="flex items-center space-x-1.5 shrink-0">
+              <Calendar className="h-3.5 w-3.5 text-slate-400 dark:text-[#8F9992] shrink-0" />
+              <SearchableSelect
+                options={cycleOptions}
+                value={cycleFilter}
+                onChange={setCycleFilter}
+                placeholder="Active Cycle"
+                searchPlaceholder={t('common.search') || 'Search...'}
+                size="sm"
+                className="w-full sm:w-56"
+              />
+            </div>
           </div>
         </div>
 
