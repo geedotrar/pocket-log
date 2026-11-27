@@ -18,15 +18,15 @@ interface BalanceWaveChartProps {
 export default function BalanceWaveChart({ data, className = 'h-24 w-full' }: BalanceWaveChartProps) {
   const { isDark } = useTheme();
 
-  // Smooth mock curve if insufficient data points
-  const points = data && data.length >= 7 ? data : [
-    { day: 'Sen', balance: 48000000 },
-    { day: 'Sel', balance: 51200000 },
-    { day: 'Rab', balance: 49800000 },
-    { day: 'Kam', balance: 53500000 },
-    { day: 'Jum', balance: 50400000 },
-    { day: 'Sab', balance: 54100000 },
-    { day: 'Min', balance: 52422000 },
+  // Smooth fallback curve if insufficient data points
+  const points = data && data.length >= 2 ? data : [
+    { day: 'Mon', balance: 0 },
+    { day: 'Tue', balance: 0 },
+    { day: 'Wed', balance: 0 },
+    { day: 'Thu', balance: 0 },
+    { day: 'Fri', balance: 0 },
+    { day: 'Sat', balance: 0 },
+    { day: 'Sun', balance: 0 },
   ];
 
   return (

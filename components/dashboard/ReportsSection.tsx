@@ -29,18 +29,21 @@ import {
   calculateDailySpending,
   calculateMonthlyTrend,
   isDebtSettlementTransaction,
+  formatCycleName,
 } from '@/lib/calculations';
 import CategoryExpenseChart from '@/components/dashboard/CategoryExpenseChart';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 
-type ReportMode = 'weekly' | 'monthly' | 'yearly';
+type ReportMode = 'cycle' | 'weekly' | 'monthly' | 'yearly';
 
 export default function ReportsSection() {
-  const { transactions, categories, accounts } = useFinanceData();
+  const { transactions, categories, accounts, cycles, cycleStartDate } = useFinanceData();
   const { t, locale, dateLocale } = useLanguage();
 
-  const [mode, setMode] = useState<ReportMode>('monthly');
+  const [mode, setMode] = useState<ReportMode>('cycle');
 
+  // Cycle navigation state: 0 = active cycle, 1+ = older cycles
+  const [cycleIndex, setCycleIndex] = useState(0);
   // Month navigation state: offset in months relative to today
   const [monthOffset, setMonthOffset] = useState(0);
   // Week navigation state: offset in weeks relative to today
@@ -108,10 +111,59 @@ export default function ReportsSection() {
     return new Date().getFullYear() + yearOffset;
   }, [yearOffset]);
 
-  // Data for Monthly mode
+  // Ordered cycles: active cycle first, followed by past cycles descending
+  const orderedCycles = useMemo(() => {
+    const active = cycles.find((c) => c.is_active);
+    const activeStart = (active?.start_date || cycleStartDate || '').slice(0, 10);
+    const list: { label: string; startDate: string; endDate: string; isActive: boolean }[] = [
+      {
+        label: active ? `${formatCycleName(active.name, activeStart)} (Active)` : `Active Cycle (${activeStart})`,
+        startDate: activeStart,
+        endDate: '2099-12-31',
+        isActive: true,
+      },
+    ];
+    const past = [...cycles]
+      .filter((c) => !c.is_active)
+      .sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
+    for (const c of past) {
+      const s = (c.start_date || '').slice(0, 10);
+      const e = (c.end_date || '').slice(0, 10);
+      list.push({
+        label: e ? `${formatCycleName(c.name, s)} (${s} – ${e})` : formatCycleName(c.name, s),
+        startDate: s,
+        endDate: e || '2099-12-31',
+        isActive: false,
+      });
+    }
+    return list;
+  }, [cycles, cycleStartDate]);
+
+  const activeCycleInfo = orderedCycles[Math.min(cycleIndex, orderedCycles.length - 1)] || orderedCycles[0];
+
+  // Active period window for Cycle or Monthly mode
+  const periodInfo = useMemo(() => {
+    if (mode === 'cycle') {
+      return {
+        label: activeCycleInfo.label,
+        startDate: activeCycleInfo.startDate,
+        endDate: activeCycleInfo.endDate,
+      };
+    }
+    return {
+      label: monthInfo.label,
+      startDate: monthInfo.startDate,
+      endDate: monthInfo.endDate,
+    };
+  }, [mode, activeCycleInfo, monthInfo]);
+
+  // Data for Cycle / Monthly mode
   const monthlyTransactions = useMemo(() => {
-    return transactions.filter((t) => t.date >= monthInfo.startDate && t.date <= monthInfo.endDate);
-  }, [transactions, monthInfo]);
+    return transactions.filter((t) => {
+      const d = (t.date || '').slice(0, 10);
+      return d >= periodInfo.startDate && d <= periodInfo.endDate;
+    });
+  }, [transactions, periodInfo]);
 
   const monthlySummary = useMemo(() => {
     let income = 0;
@@ -228,7 +280,18 @@ export default function ReportsSection() {
         </div>
 
         {/* Segmented Mode Selector as Floating Capsule */}
-        <div className="flex items-center rounded-full bg-white dark:bg-[#161D18] border border-black/[0.04] dark:border-white/[0.06] p-1.5 w-full sm:w-fit justify-center shadow-[0_4px_16px_rgba(0,0,0,0.03)] shrink-0">
+        <div className="flex items-center overflow-x-auto max-w-full rounded-full bg-white dark:bg-[#161D18] border border-black/[0.04] dark:border-white/[0.06] p-1.5 w-full sm:w-fit justify-center shadow-[0_4px_16px_rgba(0,0,0,0.03)] shrink-0 no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setMode('cycle')}
+            className={`flex-1 sm:flex-initial rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              mode === 'cycle'
+                ? 'bg-[#18221B] text-white dark:bg-[#A7D7B5] dark:text-[#0C2417] shadow-sm'
+                : 'text-[#76847A] dark:text-[#8E9E94] hover:text-[#18221B] dark:hover:text-[#F0F4F1]'
+            }`}
+          >
+            Cycle
+          </button>
           <button
             type="button"
             onClick={() => setMode('weekly')}
@@ -265,32 +328,39 @@ export default function ReportsSection() {
         </div>
       </div>
 
-      {/* Monthly view */}
-      {mode === 'monthly' && (
+      {/* Cycle & Monthly view */}
+      {(mode === 'cycle' || mode === 'monthly') && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Navigation Bar as Floating Capsule */}
           <div className="flex items-center justify-between rounded-full border border-black/[0.04] dark:border-white/[0.06] bg-white dark:bg-[#161D18] p-2 sm:p-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
             <button
               type="button"
-              onClick={() => setMonthOffset((m) => m - 1)}
-              className="flex items-center space-x-1.5 rounded-full border border-black/[0.04] dark:border-white/[0.06] bg-[#F6F7F5] dark:bg-[#1F2822] px-3.5 py-2 text-xs font-semibold text-[#18221B] dark:text-[#F0F4F1] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] transition-all cursor-pointer"
+              onClick={() =>
+                mode === 'cycle'
+                  ? setCycleIndex((idx) => Math.min(orderedCycles.length - 1, idx + 1))
+                  : setMonthOffset((m) => m - 1)
+              }
+              disabled={mode === 'cycle' && cycleIndex >= orderedCycles.length - 1}
+              className="flex items-center space-x-1.5 rounded-full border border-black/[0.04] dark:border-white/[0.06] bg-[#F6F7F5] dark:bg-[#1F2822] px-3.5 py-2 text-xs font-semibold text-[#18221B] dark:text-[#F0F4F1] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">{t('reports.prevMonth')}</span>
+              <span className="hidden sm:inline">{mode === 'cycle' ? 'Prev Cycle' : t('reports.prevMonth')}</span>
             </button>
 
-            <div className="flex items-center space-x-2">
-              <Calendar className="h-4 w-4 text-[#4D6A58] dark:text-[#A7D7B5]" />
-              <span className="text-sm font-bold text-[#18221B] dark:text-[#F0F4F1]">
-                {monthInfo.label}
+            <div className="flex items-center space-x-2 min-w-0 px-2">
+              <Calendar className="h-4 w-4 text-[#4D6A58] dark:text-[#A7D7B5] shrink-0" />
+              <span className="text-xs sm:text-sm font-bold text-[#18221B] dark:text-[#F0F4F1] truncate">
+                {periodInfo.label}
               </span>
-              {monthOffset !== 0 && (
+              {((mode === 'cycle' && cycleIndex !== 0) || (mode === 'monthly' && monthOffset !== 0)) && (
                 <button
                   type="button"
-                  onClick={() => setMonthOffset(0)}
+                  onClick={() => (mode === 'cycle' ? setCycleIndex(0) : setMonthOffset(0))}
                   className="rounded-full bg-[#E5EFE8] dark:bg-[#1E2B22] px-2.5 py-0.5 text-[10px] font-bold text-[#4D6A58] dark:text-[#A7D7B5] hover:opacity-80 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <span className="hidden sm:inline">{t('reports.backToThisMonth')}</span>
+                  <span className="hidden sm:inline">
+                    {mode === 'cycle' ? 'Back to Active' : t('reports.backToThisMonth')}
+                  </span>
                   <span className="sm:hidden">Current</span>
                 </button>
               )}
@@ -298,10 +368,15 @@ export default function ReportsSection() {
 
             <button
               type="button"
-              onClick={() => setMonthOffset((m) => m + 1)}
-              className="flex items-center space-x-1.5 rounded-full border border-black/[0.04] dark:border-white/[0.06] bg-[#F6F7F5] dark:bg-[#1F2822] px-3.5 py-2 text-xs font-semibold text-[#18221B] dark:text-[#F0F4F1] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] transition-all cursor-pointer"
+              onClick={() =>
+                mode === 'cycle'
+                  ? setCycleIndex((idx) => Math.max(0, idx - 1))
+                  : setMonthOffset((m) => m + 1)
+              }
+              disabled={mode === 'cycle' && cycleIndex <= 0}
+              className="flex items-center space-x-1.5 rounded-full border border-black/[0.04] dark:border-white/[0.06] bg-[#F6F7F5] dark:bg-[#1F2822] px-3.5 py-2 text-xs font-semibold text-[#18221B] dark:text-[#F0F4F1] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
-              <span className="hidden sm:inline">{t('reports.nextMonth')}</span>
+              <span className="hidden sm:inline">{mode === 'cycle' ? 'Next Cycle' : t('reports.nextMonth')}</span>
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
@@ -311,11 +386,15 @@ export default function ReportsSection() {
             {/* Monthly income */}
             <div className="rounded-[28px] bg-white dark:bg-[#161D18] p-5.5 shadow-[0_8px_30px_rgba(0,0,0,0.035)] border border-black/[0.04] dark:border-white/[0.06] flex items-center justify-between">
               <div>
-                <span className="text-xs font-medium text-[#76847A] dark:text-[#8E9E94] block">{t('reports.monthIncome')}</span>
+                <span className="text-xs font-medium text-[#76847A] dark:text-[#8E9E94] block">
+                  {mode === 'cycle' ? 'Cycle Income' : t('reports.monthIncome')}
+                </span>
                 <div className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-[#2E7D32] dark:text-[#34D399]">
                   +{formatRupiah(monthlySummary.income)}
                 </div>
-                <span className="text-[10px] text-[#76847A] dark:text-[#8E9E94] mt-1 block">Total monthly income</span>
+                <span className="text-[10px] text-[#76847A] dark:text-[#8E9E94] mt-1 block">
+                  {mode === 'cycle' ? 'Total cycle income' : 'Total monthly income'}
+                </span>
               </div>
               <div className="w-10 h-10 rounded-full bg-[#E8F5E9] dark:bg-[#1E2B22] text-[#2E7D32] dark:text-[#34D399] flex items-center justify-center shrink-0">
                 <TrendingUp className="h-5 w-5" />
@@ -325,7 +404,9 @@ export default function ReportsSection() {
             {/* Monthly expense */}
             <div className="rounded-[28px] bg-white dark:bg-[#161D18] p-5.5 shadow-[0_8px_30px_rgba(0,0,0,0.035)] border border-black/[0.04] dark:border-white/[0.06] flex items-center justify-between">
               <div>
-                <span className="text-xs font-medium text-[#76847A] dark:text-[#8E9E94] block">{t('reports.monthExpense')}</span>
+                <span className="text-xs font-medium text-[#76847A] dark:text-[#8E9E94] block">
+                  {mode === 'cycle' ? 'Cycle Expense' : t('reports.monthExpense')}
+                </span>
                 <div className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-[#C62828] dark:text-[#FB7185]">
                   -{formatRupiah(monthlySummary.expense)}
                 </div>
@@ -366,7 +447,9 @@ export default function ReportsSection() {
                 <div className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums">
                   {monthlySummary.txCount}
                 </div>
-                <span className="text-[10px] text-white/70 mt-1 block">Monthly transaction activity</span>
+                <span className="text-[10px] text-white/70 mt-1 block">
+                  {mode === 'cycle' ? 'Cycle transaction activity' : 'Monthly transaction activity'}
+                </span>
               </div>
               <div className="w-14 h-8 shrink-0">
                 <svg viewBox="0 0 50 30" fill="none" className="w-full h-full text-white">

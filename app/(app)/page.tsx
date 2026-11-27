@@ -181,6 +181,46 @@ export default function DashboardPage() {
     return calculateAccountSpending(periodTransactions, accounts);
   }, [periodTransactions, accounts]);
 
+  // Balance wave trajectory for active period
+  const balanceWaveData = useMemo(() => {
+    const start = dateRange.startDate;
+    const end = dateRange.endDate === '2099-12-31' ? todayStr : dateRange.endDate;
+    if (!start || start > end) return [];
+
+    const txByDate = new Map<string, number>();
+    for (const tx of periodTransactions) {
+      const d = (tx.date || '').slice(0, 10);
+      const amt = Number(tx.amount) || 0;
+      if (tx.type === 'expense') {
+        txByDate.set(d, (txByDate.get(d) || 0) - amt);
+      } else if (tx.type === 'income' && !isDebtSettlementTransaction(tx, categories)) {
+        txByDate.set(d, (txByDate.get(d) || 0) + amt);
+      }
+    }
+
+    const points: { day: string; balance: number }[] = [];
+    let running = summary.effectiveBudget;
+    const cursor = new Date(`${start}T00:00:00`);
+    const endDateObj = new Date(`${end}T00:00:00`);
+
+    // Cap to at most 31 days for smooth chart rendering
+    const diffDays = Math.round((endDateObj.getTime() - cursor.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays > 31) {
+      cursor.setDate(endDateObj.getDate() - 30);
+    }
+
+    while (cursor <= endDateObj) {
+      const iso = getLocalDateString(cursor);
+      running += txByDate.get(iso) || 0;
+      points.push({
+        day: cursor.toLocaleDateString(locale, { day: 'numeric', month: 'short' }),
+        balance: running,
+      });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return points;
+  }, [dateRange, periodTransactions, summary.effectiveBudget, todayStr, categories, locale]);
+
   // Monthly comparison
   const monthlyTrend = useMemo(() => {
     return calculateMonthlyTrend(transactions, new Date().getFullYear(), locale, categories);
@@ -291,7 +331,13 @@ export default function DashboardPage() {
         <div className="rounded-[28px] bg-white dark:bg-[#161D18] p-5 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.035)] border border-black/[0.04] dark:border-white/[0.06] flex items-center justify-between lg:col-span-3 transition-transform hover:-translate-y-0.5 duration-200">
           <div>
             <span className="text-xs font-medium text-[#76847A] dark:text-[#8E9E94] block">
-              Spent this month
+              {period === 'current_cycle'
+                ? 'Spent this cycle'
+                : period === 'this_week'
+                ? 'Spent this week'
+                : period === 'this_year'
+                ? 'Spent this year'
+                : 'Spent this month'}
             </span>
             <div className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#18221B] dark:text-[#F0F4F1] tabular-nums mt-1 whitespace-nowrap overflow-x-auto no-scrollbar">
               {formatRupiah(summary.totalExpense)}
@@ -468,7 +514,7 @@ export default function DashboardPage() {
 
           {/* Smooth organic wave area line chart along the bottom */}
           <div className="mt-4 pt-2">
-            <BalanceWaveChart className="h-28 w-full" />
+            <BalanceWaveChart data={balanceWaveData} className="h-28 w-full" />
           </div>
         </div>
 
